@@ -97,6 +97,10 @@ func Setup(db *gorm.DB, cfg *config.Config, h *handler.Handler) *gin.Engine {
 		user.GET("/tk/accounts", h.TKUserAccounts)
 		user.DELETE("/tk/accounts/:id", h.TKUserAccountDelete)
 		user.POST("/tk/connect-url", h.TKUserConnectURL)
+		user.POST("/tk/mock-connect", h.TKUserMockConnect) // demo: fake douyin account while unconfigured
+		user.POST("/tk/ai-copy", h.TKUserAICopy)
+		user.POST("/tk/promos", h.TKUserPromoCreate)
+		user.GET("/tk/promos", h.TKUserPromos)
 		user.POST("/tk/auth-links", h.TKUserAuthLinkCreate)
 		user.GET("/tk/auth-links", h.TKUserAuthLinks)
 		user.DELETE("/tk/auth-links/:id", h.TKUserAuthLinkDelete)
@@ -205,6 +209,8 @@ func Setup(db *gorm.DB, cfg *config.Config, h *handler.Handler) *gin.Engine {
 		api.GET("/tiktok/webhook", h.TikTokWebhook)
 		api.HEAD("/tiktok/webhook", h.TikTokWebhook)
 		api.POST("/tiktok/webhook", h.TikTokWebhook)
+		api.GET("/douyin/callback", h.DouyinCallback)
+		api.HEAD("/douyin/callback", h.DouyinCallback) // URL checkers send HEAD too
 		adminAuth.GET("/tiktok/connect-url", h.TikTokConnectURL)
 		adminAuth.GET("/tiktok/accounts", h.TikTokAccounts)
 		adminAuth.DELETE("/tiktok/accounts/:id", h.TikTokAccountDelete)

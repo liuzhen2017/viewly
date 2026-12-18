@@ -84,6 +84,48 @@ async function del(c) {
     load()
   } catch { /* cancelled */ }
 }
+
+// generic source slicing: upload any long video (口播/直播回放) → server
+// cuts it into clips straight into the library (no episode required)
+const srcDlg = ref(false)
+const srcSeg = ref(30)
+const srcMax = ref(10)
+const srcURL = ref('')
+const srcTitle = ref('')
+const srcSlicing = ref(false)
+
+async function onSrcPicked(ev) {
+  const f = ev.target.files[0]
+  ev.target.value = ''
+  if (!f) return
+  uploading.value = true
+  try {
+    const up = f.size > 20 * 1024 * 1024 ? uploadLargeFile : uploadSmallFile
+    const r = await up(f)
+    srcURL.value = r.cdn_url
+    srcTitle.value = f.name.replace(/\.[^.]+$/, '')
+    srcDlg.value = true
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    uploading.value = false
+    uploadPct.value = 0
+  }
+}
+
+async function startSrcSlice() {
+  srcSlicing.value = true
+  try {
+    await api.createSliceJob(0, srcSeg.value, srcMax.value, srcURL.value, srcTitle.value)
+    ElMessage.success(t('sliceStarted'))
+    srcDlg.value = false
+    load()
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    srcSlicing.value = false
+  }
+}
 </script>
 
 <template>
@@ -94,6 +136,11 @@ async function del(c) {
         {{ t('upload') }}
         <input type="file" accept="video/*" multiple style="position: absolute; inset: 0; opacity: 0"
                @change="onPicked" />
+      </label>
+      <label class="el-button" style="position: relative; overflow: hidden" :title="t('srcUploadHint')">
+        {{ t('sliceSrc') }}
+        <input type="file" accept="video/*" style="position: absolute; inset: 0; opacity: 0"
+               @change="onSrcPicked" />
       </label>
       <el-button @click="load">{{ t('refresh') }}</el-button>
       <el-progress v-if="uploading" :percentage="uploadPct" style="width: 240px" />
@@ -123,7 +170,9 @@ async function del(c) {
     <el-table :data="jobs" stripe>
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="drama_title" min-width="150" show-overflow-tooltip />
-      <el-table-column prop="episode_title" min-width="150" show-overflow-tooltip />
+      <el-table-column :label="t('episodes')" min-width="150">
+        <template #default="{ row }">{{ row.episode_title || row.source_title }}</template>
+      </el-table-column>
       <el-table-column :label="t('segSec')" width="90">
         <template #default="{ row }">{{ row.seg_sec }}s</template>
       </el-table-column>
@@ -139,5 +188,21 @@ async function del(c) {
       </el-table-column>
       <el-table-column prop="error" min-width="180" show-overflow-tooltip />
     </el-table>
+
+    <el-dialog v-model="srcDlg" :title="t('sliceSrc')" width="420px">
+      <p style="color: #999; font-size: 13px">{{ t('srcUploadHint') }}</p>
+      <el-form label-width="140px">
+        <el-form-item :label="t('segSec')">
+          <el-input-number v-model="srcSeg" :min="10" :max="600" />
+        </el-form-item>
+        <el-form-item :label="t('maxCount')">
+          <el-input-number v-model="srcMax" :min="1" :max="50" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="srcDlg = false">{{ t('cancel') }}</el-button>
+        <el-button type="primary" :loading="srcSlicing" @click="startSrcSlice">{{ t('startSlice') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>

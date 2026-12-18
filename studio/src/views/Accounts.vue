@@ -7,6 +7,11 @@ import { t } from '../i18n'
 const accounts = ref([])
 const links = ref([])
 
+const linkDlg = ref(false)
+const linkTitle = ref('')
+const linkPlatform = ref('tiktok')
+const creatingLink = ref(false)
+
 async function load() {
   try {
     const [a, l] = await Promise.all([api.accounts(), api.authLinks()])
@@ -18,13 +23,22 @@ async function load() {
 }
 onMounted(load)
 
-async function connect() {
+async function connect(platform) {
   try {
-    const r = await api.connectURL()
+    const r = await api.connectURL(platform)
     window.open(r.url, '_blank')
   } catch (e) {
     ElMessage.error(e.message)
   }
+}
+
+// demo-only: fake douyin account while open-platform creds are pending
+async function mockAdd() {
+  try {
+    const { value } = await ElMessageBox.prompt(t('mockName'), t('mockAdd'), { inputValue: '' })
+    await api.mockConnect(value || '')
+    load()
+  } catch { /* cancelled */ }
 }
 
 async function del(a) {
@@ -36,11 +50,20 @@ async function del(a) {
 }
 
 async function createLink() {
+  linkDlg.value = true
+}
+
+async function submitLink() {
+  creatingLink.value = true
   try {
-    const { value } = await ElMessageBox.prompt(t('linkTitle'), t('createLink'), { inputValue: '' })
-    await api.createAuthLink(value || '')
+    await api.createAuthLink(linkTitle.value || '', linkPlatform.value)
+    linkDlg.value = false
     load()
-  } catch { /* cancelled */ }
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    creatingLink.value = false
+  }
 }
 
 async function copy(text) {
@@ -70,7 +93,9 @@ function fmtExpiry(sec) {
       <template #header>
         <div style="display: flex; align-items: center; gap: 12px">
           <span style="font-weight: 700">{{ t('navAccounts') }}</span>
-          <el-button type="primary" @click="connect">{{ t('connect') }}</el-button>
+          <el-button type="primary" @click="connect('tiktok')">{{ t('connect') }}</el-button>
+          <el-button type="warning" @click="connect('douyin')">{{ t('connectDouyin') }}</el-button>
+          <el-button size="small" plain @click="mockAdd">{{ t('mockAdd') }}</el-button>
           <el-button @click="load">{{ t('refresh') }}</el-button>
           <span style="color: #999; font-size: 13px">{{ t('connectTip') }}</span>
         </div>
@@ -82,6 +107,13 @@ function fmtExpiry(sec) {
               <el-avatar :src="row.avatar" :size="28" />
               {{ row.display_name }}
             </div>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('platform')" width="100">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.platform === 'douyin' ? 'danger' : 'primary'">
+              {{ row.platform === 'douyin' ? t('pfDouyin') : t('pfTikTok') }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="open_id" :label="t('openID')" min-width="220" show-overflow-tooltip />
@@ -110,6 +142,13 @@ function fmtExpiry(sec) {
       </template>
       <el-table :data="links" stripe>
         <el-table-column prop="title" min-width="140" show-overflow-tooltip />
+        <el-table-column :label="t('platform')" width="100">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.platform === 'douyin' ? 'danger' : 'primary'">
+              {{ row.platform === 'douyin' ? t('pfDouyin') : t('pfTikTok') }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column :label="t('useCount')" width="90">
           <template #default="{ row }">{{ row.use_count }}</template>
         </el-table-column>
@@ -129,5 +168,23 @@ function fmtExpiry(sec) {
         </el-table-column>
       </el-table>
     </el-card>
+
+    <el-dialog v-model="linkDlg" :title="t('createLink')" width="420px">
+      <el-form label-width="120px">
+        <el-form-item :label="t('linkTitle')">
+          <el-input v-model="linkTitle" />
+        </el-form-item>
+        <el-form-item :label="t('platform')">
+          <el-radio-group v-model="linkPlatform">
+            <el-radio value="tiktok">{{ t('pfTikTok') }}</el-radio>
+            <el-radio value="douyin">{{ t('pfDouyin') }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="linkDlg = false">{{ t('cancel') }}</el-button>
+        <el-button type="primary" :loading="creatingLink" @click="submitLink">{{ t('confirm') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>

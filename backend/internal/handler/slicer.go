@@ -61,19 +61,39 @@ func (h *Handler) processSliceJob(j *model.TKSliceJob) {
 	}
 	h.DB.Model(j).Update("status", "running")
 
-	var ep model.Episode
-	if err := h.DB.Where("id = ? AND tenant_id = ?", j.EpisodeID, j.TenantID).First(&ep).Error; err != nil {
-		failJob("episode missing")
-		return
-	}
-	if ep.VideoURL == "" {
-		failJob("episode has no video")
-		return
-	}
-	var drama model.Drama
-	dramaTitle := ""
-	if err := h.DB.First(&drama, ep.DramaID).Error; err == nil {
-		dramaTitle = drama.Title
+	var inURL, baseTitle string
+	var srcDuration int
+	if j.EpisodeID > 0 {
+		var ep model.Episode
+		if err := h.DB.Where("id = ? AND tenant_id = ?", j.EpisodeID, j.TenantID).First(&ep).Error; err != nil {
+			failJob("episode missing")
+			return
+		}
+		if ep.VideoURL == "" {
+			failJob("episode has no video")
+			return
+		}
+		var drama model.Drama
+		dramaTitle := ""
+		if err := h.DB.First(&drama, ep.DramaID).Error; err == nil {
+			dramaTitle = drama.Title
+		}
+		inURL = ep.VideoURL
+		srcDuration = ep.DurationSec
+		baseTitle = fmt.Sprintf("E%d", ep.EpIndex)
+		if dramaTitle != "" {
+			baseTitle = fmt.Sprintf("%s E%d", dramaTitle, ep.EpIndex)
+		}
+	} else {
+		if j.SourceURL == "" {
+			failJob("no source (episode_id and source_url both empty)")
+			return
+		}
+		inURL = j.SourceURL
+		baseTitle = j.SourceTitle
+		if baseTitle == "" {
+			baseTitle = "source-" + time.Now().UTC().Format("0102-150405")
+		}
 	}
 
 	seg := j.SegSec
@@ -91,14 +111,14 @@ func (h *Handler) processSliceJob(j *model.TKSliceJob) {
 		maxN = 50
 	}
 	n := maxN
-	if ep.DurationSec > 0 {
-		full := (ep.DurationSec + seg - 1) / seg
+	if srcDuration > 0 {
+		full := (srcDuration + seg - 1) / seg
 		if full < n {
 			n = full
 		}
 	}
 	if n < 1 {
-		failJob("nothing to cut (duration %ds, seg %ds)", ep.DurationSec, seg)
+		failJob("nothing to cut (duration %ds, seg %ds)", srcDuration, seg)
 		return
 	}
 
@@ -112,7 +132,7 @@ func (h *Handler) processSliceJob(j *model.TKSliceJob) {
 
 	// fetch source via CDN — bucket policy only serves Cloudflare IPs,
 	// same constraint remux works around.
-	dl, err := http.Get(ep.VideoURL)
+	dl, err := http.Get(inURL)
 	if err != nil {
 		failJob("download: %v", err)
 		return
@@ -134,11 +154,6 @@ func (h *Handler) processSliceJob(j *model.TKSliceJob) {
 	if cerr != nil {
 		failJob("download: %v", cerr)
 		return
-	}
-
-	baseTitle := fmt.Sprintf("E%d", ep.EpIndex)
-	if dramaTitle != "" {
-		baseTitle = fmt.Sprintf("%s E%d", dramaTitle, ep.EpIndex)
 	}
 
 	created := 0
@@ -199,21 +214,20 @@ func (h *Handler) processSliceJob(j *model.TKSliceJob) {
 
 // ---------- API ----------
 
-// POST /api/user/tk/slice-jobs {episode_id, seg_sec, max_count}
+// POST /api/user/tk/slice-jobs {episode_id | source_url, source_title, seg_sec, max_count}
+// Source is either a library episode (episode_id) or any uploaded long
+// video (source_url: 口播/直播回放 — the generalized domestic path).
 func (h *Handler) TKUserSliceJobCreate(c *gin.Context) {
 	u := h.tkUser(c)
 	var p struct {
-		EpisodeID uint64 `json:"episode_id" binding:"required"`
-		SegSec    int    `json:"seg_sec"`
-		MaxCount  int    `json:"max_count"`
+		EpisodeID   uint64 `json:"episode_id"`
+		SourceURL   string `json:"source_url"`
+		SourceTitle string `json:"source_title"`
+		SegSec      int    `json:"seg_sec"`
+		MaxCount    int    `json:"max_count"`
 	}
 	if err := c.ShouldBindJSON(&p); err != nil {
-		fail(c, http.StatusBadRequest, "episode_id required")
-		return
-	}
-	var ep model.Episode
-	if err := h.DB.Where("id = ? AND tenant_id = ? AND status = 1", p.EpisodeID, h.tID(c)).First(&ep).Error; err != nil || ep.VideoURL == "" {
-		failBiz(c, 7331, "episode not found or has no video")
+		fail(c, http.StatusBadRequest, "episode_id or source_url required")
 		return
 	}
 	seg := p.SegSec
@@ -231,8 +245,28 @@ func (h *Handler) TKUserSliceJobCreate(c *gin.Context) {
 		maxN = 50
 	}
 	job := model.TKSliceJob{
-		TenantID: h.tID(c), UserID: u.ID, EpisodeID: ep.ID,
+		TenantID: h.tID(c), UserID: u.ID,
 		SegSec: seg, MaxCount: maxN, Status: "queued",
+	}
+	if p.EpisodeID > 0 {
+		var ep model.Episode
+		if err := h.DB.Where("id = ? AND tenant_id = ? AND status = 1", p.EpisodeID, h.tID(c)).First(&ep).Error; err != nil || ep.VideoURL == "" {
+			failBiz(c, 7331, "episode not found or has no video")
+			return
+		}
+		job.EpisodeID = ep.ID
+	} else {
+		src := strings.TrimSpace(p.SourceURL)
+		if src == "" || (!strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "https://")) {
+			fail(c, http.StatusBadRequest, "episode_id or source_url (http(s)) required")
+			return
+		}
+		job.SourceURL = truncStr(src, 500)
+		t := strings.TrimSpace(p.SourceTitle)
+		if t == "" {
+			t = "source-" + time.Now().UTC().Format("0102-150405")
+		}
+		job.SourceTitle = truncStr(t, 255)
 	}
 	if err := h.DB.Create(&job).Error; err != nil {
 		fail(c, http.StatusInternalServerError, "create job failed")

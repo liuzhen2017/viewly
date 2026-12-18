@@ -480,6 +480,7 @@ func runTTPublisher(h *Handler) {
 func (h *Handler) BootWorkers() {
 	kickTTPublisher(h)
 	kickSlicer(h)
+	kickPromo(h)
 }
 
 func (h *Handler) processPost(p *model.TikTokPost) {
@@ -488,9 +489,28 @@ func (h *Handler) processPost(p *model.TikTokPost) {
 			"status": "failed", "error": truncStr(fmt.Sprintf(format, args...), 490)})
 	}
 
-	// mock mode: exercise the full state machine without touching TikTok —
-	// lets the workspace pipeline be demoed while OAuth app review is pending.
-	if h.Cfg.TikTok.Mock {
+	var acc model.TikTokAccount
+	if h.DB.First(&acc, p.AccountID).Error != nil {
+		failPost("account missing")
+		return
+	}
+	var clip model.TikTokClip
+	if h.DB.First(&clip, p.ClipID).Error != nil {
+		failPost("clip missing")
+		return
+	}
+	plat := acc.Platform
+	if plat == "" {
+		plat = "tiktok"
+	}
+	// mock mode: exercise the full state machine without touching the
+	// provider — lets the workspace pipeline be demoed while OAuth app
+	// review/permissions are pending (per-platform toggle).
+	mock := h.Cfg.TikTok.Mock
+	if plat == "douyin" {
+		mock = h.Cfg.Douyin.Mock
+	}
+	if mock {
 		h.DB.Model(p).Update("status", "uploading")
 		time.Sleep(300 * time.Millisecond)
 		h.DB.Model(p).Update("status", "processing")
@@ -503,15 +523,9 @@ func (h *Handler) processPost(p *model.TikTokPost) {
 			"status": final, "publish_id": fmt.Sprintf("mock-%d-%d", p.ID, time.Now().Unix())})
 		return
 	}
-
-	var acc model.TikTokAccount
-	if h.DB.First(&acc, p.AccountID).Error != nil {
-		failPost("account missing")
-		return
-	}
-	var clip model.TikTokClip
-	if h.DB.First(&clip, p.ClipID).Error != nil {
-		failPost("clip missing")
+	// douyin leg: upload_video + create_video (douyin.go)
+	if plat == "douyin" {
+		h.processPostDouyin(p, &acc, &clip)
 		return
 	}
 	tok, err := h.ttAccessToken(&acc)

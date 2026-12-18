@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
 import { t } from '../i18n'
 
@@ -70,6 +70,22 @@ function next() {
   if (!canNext.value) return
   step.value++
   if (step.value === 2) refreshPreview()
+}
+
+// AI 文案: one prompt → per-clip titles/hashtags (LLM if configured server-side,
+// deterministic templates otherwise). Applies the first copy to the caption.
+async function aiGen() {
+  try {
+    const { value } = await ElMessageBox.prompt(t('aiBrief'), t('aiGen'), { inputType: 'textarea' })
+    const brief = (value || '').trim()
+    if (!brief) return
+    const r = await api.aiCopy(brief, selClips.value)
+    const c = (r.copies || [])[0]
+    if (!c) return
+    const tags = (c.hashtags || '').split(/\s+/).filter(Boolean).map(h => '#' + h).join(' ')
+    caption.value = c.title + (tags ? '\n' + tags : '')
+    ElMessage.success(t('aiApplied'))
+  } catch { /* cancelled */ }
 }
 
 async function submit() {
@@ -161,7 +177,10 @@ async function submit() {
             <el-input-number v-model="maxRepeat" :min="1" :max="20" @change="refreshPreview" />
           </el-form-item>
           <el-form-item :label="t('caption')">
-            <el-input v-model="caption" type="textarea" :rows="4" style="max-width: 560px" />
+            <div style="display: flex; gap: 8px; align-items: flex-start; width: 100%">
+              <el-input v-model="caption" type="textarea" :rows="4" style="max-width: 560px" />
+              <el-button size="small" @click="aiGen">{{ t('aiGen') }}</el-button>
+            </div>
             <div style="color: #999; font-size: 12px">{{ t('captionHint') }}</div>
           </el-form-item>
           <el-form-item :label="t('privacy')">

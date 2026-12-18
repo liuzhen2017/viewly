@@ -13,6 +13,7 @@ const nav = [
   { path: '/dashboard', key: 'navDashboard' },
   { path: '/dramas', key: 'navDramas' },
   { path: '/clips', key: 'navClips' },
+  { path: '/promos', key: 'navPromos' },
   { path: '/accounts', key: 'navAccounts' },
   { path: '/new-task', key: 'navNewTask' },
   { path: '/tasks', key: 'navTasks' },

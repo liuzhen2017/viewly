@@ -33,39 +33,79 @@ func (h *Handler) tkUser(c *gin.Context) *model.User {
 
 // ---------- OAuth: direct connect + 7-day authorization links ----------
 
-// POST /api/user/tk/connect-url {title?} → {url} — single-use, 30 min
+// POST /api/user/tk/connect-url {platform?} → {url, platform} — single-use, 30 min
+// platform: tiktok (default) | douyin
 func (h *Handler) TKUserConnectURL(c *gin.Context) {
 	u := h.tkUser(c)
-	if h.Cfg.TikTok.ClientKey == "" {
+	var p struct {
+		Platform string `json:"platform"`
+	}
+	c.ShouldBindJSON(&p)
+	platform := strings.TrimSpace(p.Platform)
+	if platform == "" {
+		platform = "tiktok"
+	}
+	if platform != "tiktok" && platform != "douyin" {
+		failBiz(c, 7002, "platform must be tiktok or douyin")
+		return
+	}
+	if platform == "tiktok" && h.Cfg.TikTok.ClientKey == "" {
 		failBiz(c, 7001, "tiktok not configured")
 		return
 	}
+	if platform == "douyin" && h.Cfg.Douyin.ClientKey == "" {
+		failBiz(c, 7001, "douyin not configured (demo: use mock-connect)")
+		return
+	}
 	st := model.TKAuthState{
-		TenantID: h.tID(c), State: "u" + randHex(16), Kind: "user",
+		TenantID: h.tID(c), State: "u" + randHex(16), Kind: "user", Platform: platform,
 		OwnerUserID: u.ID, ExpiresAt: time.Now().UTC().Add(30 * time.Minute),
 	}
 	if err := h.DB.Create(&st).Error; err != nil {
 		failBiz(c, 7301, "create state failed")
 		return
 	}
-	ok(c, gin.H{"url": h.ttAuthorizeLink(st.State), "expires_at": st.ExpiresAt})
+	var link string
+	if platform == "douyin" {
+		link = h.dyAuthorizeLink(st.State)
+	} else {
+		link = h.ttAuthorizeLink(st.State)
+	}
+	ok(c, gin.H{"url": link, "platform": platform, "expires_at": st.ExpiresAt})
 }
 
-// POST /api/user/tk/auth-links {title} → {id, url, expires_at}
+// POST /api/user/tk/auth-links {title, platform?} → {id, url, expires_at}
 // Shareable for 7 days: every account authorized through it joins the
-// OWNER's matrix (see TikTokCallback).
+// OWNER's matrix (see the provider callbacks).
 func (h *Handler) TKUserAuthLinkCreate(c *gin.Context) {
 	u := h.tkUser(c)
 	var p struct {
-		Title string `json:"title"`
+		Title    string `json:"title"`
+		Platform string `json:"platform"`
 	}
 	c.ShouldBindJSON(&p)
+	platform := strings.TrimSpace(p.Platform)
+	if platform == "" {
+		platform = "tiktok"
+	}
+	if platform != "tiktok" && platform != "douyin" {
+		failBiz(c, 7002, "platform must be tiktok or douyin")
+		return
+	}
+	if platform == "tiktok" && h.Cfg.TikTok.ClientKey == "" {
+		failBiz(c, 7001, "tiktok not configured")
+		return
+	}
+	if platform == "douyin" && h.Cfg.Douyin.ClientKey == "" {
+		failBiz(c, 7001, "douyin not configured")
+		return
+	}
 	p.Title = strings.TrimSpace(p.Title)
 	if p.Title == "" {
 		p.Title = "link-" + time.Now().UTC().Format("0102-150405")
 	}
 	st := model.TKAuthState{
-		TenantID: h.tID(c), State: "l" + randHex(16), Kind: "link",
+		TenantID: h.tID(c), State: "l" + randHex(16), Kind: "link", Platform: platform,
 		OwnerUserID: u.ID, Title: p.Title,
 		ExpiresAt: time.Now().UTC().Add(7 * 24 * time.Hour),
 	}
@@ -73,7 +113,16 @@ func (h *Handler) TKUserAuthLinkCreate(c *gin.Context) {
 		failBiz(c, 7301, "create link failed")
 		return
 	}
-	ok(c, gin.H{"id": st.ID, "title": st.Title, "url": h.ttAuthorizeLink(st.State), "expires_at": st.ExpiresAt})
+	ok(c, gin.H{"id": st.ID, "title": st.Title, "platform": platform, "url": h.authLinkURL(&st), "expires_at": st.ExpiresAt})
+}
+
+// authLinkURL rebuilds the authorize URL for a stored state by platform
+// (rows without platform are legacy tiktok).
+func (h *Handler) authLinkURL(st *model.TKAuthState) string {
+	if st.Platform == "douyin" {
+		return h.dyAuthorizeLink(st.State)
+	}
+	return h.ttAuthorizeLink(st.State)
 }
 
 // GET /api/user/tk/auth-links
@@ -90,7 +139,7 @@ func (h *Handler) TKUserAuthLinks(c *gin.Context) {
 	}
 	out := make([]row, 0, len(links))
 	for _, l := range links {
-		r := row{TKAuthState: l, URL: h.ttAuthorizeLink(l.State)}
+		r := row{TKAuthState: l, URL: h.authLinkURL(&l)}
 		r.Expired = l.ExpiresAt.Before(time.Now().UTC())
 		r.ExpiresIn = int64(time.Until(l.ExpiresAt).Seconds())
 		if r.ExpiresIn < 0 {
@@ -298,8 +347,33 @@ func (h *Handler) TKUserTaskCreate(c *gin.Context) {
 	accs := h.loadOwnedAccounts(c, req.AccountIDs)
 	clips := h.loadOwnedClips(c, req.ClipIDs)
 	if len(accs) == 0 || len(clips) == 0 {
-		failBiz(c, 7311, "no valid accounts or clips")
+		failBiz(c, 7311, "no valid accounts. clips")
 		return
+	}
+	// one task = one platform (providers diverge on privacy/validation);
+	// mixed-platform selections must be split into per-platform tasks
+	platform := ""
+	for _, a := range accs {
+		ap := a.Platform
+		if ap == "" {
+			ap = "tiktok"
+		}
+		if platform == "" {
+			platform = ap
+		}
+		if ap != platform {
+			failBiz(c, 7314, "one task = one platform — split mixed selection")
+			return
+		}
+	}
+	if platform == "" {
+		platform = "tiktok"
+	}
+	if platform == "douyin" {
+		if _, ok := dyPrivacyLevels[req.PrivacyLevel]; !ok {
+			fail(c, http.StatusBadRequest, "douyin privacy_level must be SELF_ONLY / PUBLIC_TO_EVERYONE / MUTUAL_FOLLOW")
+			return
+		}
 	}
 	pairs := allocate(accIDs(accs), clipIDs(clips), req.Rule, req.LoopWhenShort, req.MaxRepeat)
 	if len(pairs) == 0 {
@@ -325,7 +399,7 @@ func (h *Handler) TKUserTaskCreate(c *gin.Context) {
 	uid := u.ID
 	task := model.TKTask{
 		TenantID: h.tID(c), UserID: u.ID, Name: strings.TrimSpace(req.Name),
-		Rule: req.Rule, Total: len(pairs), Status: taskStatus,
+		Rule: req.Rule, Total: len(pairs), Status: taskStatus, Platform: platform,
 		ScheduledAt: req.ScheduledAt, PrivacyLevel: req.PrivacyLevel, Title: req.Title,
 	}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
@@ -338,7 +412,7 @@ func (h *Handler) TKUserTaskCreate(c *gin.Context) {
 			title := strings.ReplaceAll(req.Title, "{clip}", cl.Title)
 			batch = append(batch, model.TikTokPost{
 				TenantID: h.tID(c), TaskID: &task.ID, UserID: &uid,
-				AccountID: p.AccountID, ClipID: p.ClipID,
+				AccountID: p.AccountID, ClipID: p.ClipID, Platform: platform,
 				Title: title, PrivacyLevel: req.PrivacyLevel, Status: status,
 				ScheduledAt: req.ScheduledAt,
 				DisableComment: req.DisableComment, DisableDuet: req.DisableDuet, DisableStitch: req.DisableStitch,

@@ -155,20 +155,27 @@ export const api = {
   dramas: (page = 1, keyword = '') => req(`/api/dramas?page=${page}&size=24&keyword=${encodeURIComponent(keyword)}`),
   dramaDetail: (id) => req(`/api/dramas/${id}`),
 
-  // TikTok accounts + authorization links
+  // TikTok / 抖音 accounts + authorization links (platform: 'tiktok' | 'douyin')
   accounts: () => req('/api/tk/accounts'),
   deleteAccount: (id) => req(`/api/tk/accounts/${id}`, { method: 'DELETE' }),
-  connectURL: () => req('/api/tk/connect-url', { method: 'POST', body: {} }),
-  createAuthLink: (title) => req('/api/tk/auth-links', { method: 'POST', body: { title } }),
+  connectURL: (platform = '') => req('/api/tk/connect-url', { method: 'POST', body: platform ? { platform } : {} }),
+  mockConnect: (name) => req('/api/tk/mock-connect', { method: 'POST', body: { name } }),
+  createAuthLink: (title, platform = '') => req('/api/tk/auth-links', { method: 'POST', body: platform ? { title, platform } : { title } }),
   authLinks: () => req('/api/tk/auth-links'),
   revokeAuthLink: (id) => req(`/api/tk/auth-links/${id}`, { method: 'DELETE' }),
 
-  // clips + slicing
+  // clips + slicing (episode_id OR generic source_url)
   clips: () => req('/api/tk/clips'),
   saveClip: (c) => req('/api/tk/clips', { method: 'POST', body: c }),
   deleteClip: (id) => req(`/api/tk/clips/${id}`, { method: 'DELETE' }),
-  createSliceJob: (episode_id, seg_sec, max_count) => req('/api/tk/slice-jobs', { method: 'POST', body: { episode_id, seg_sec, max_count } }),
+  createSliceJob: (episode_id, seg_sec, max_count, source_url = '', source_title = '') =>
+    req('/api/tk/slice-jobs', { method: 'POST', body: { episode_id, seg_sec, max_count, source_url, source_title } }),
   sliceJobs: () => req('/api/tk/slice-jobs'),
+
+  // AI copy + promo video generator
+  aiCopy: (brief, clip_ids) => req('/api/tk/ai-copy', { method: 'POST', body: { brief, clip_ids } }),
+  createPromo: (payload) => req('/api/tk/promos', { method: 'POST', body: payload }),
+  promos: () => req('/api/tk/promos'),
 
   // batch tasks
   previewTask: (payload) => req('/api/tk/tasks/preview', { method: 'POST', body: payload }),

@@ -309,6 +309,9 @@ type TikTokAccount struct {
 	RefreshExpiresAt time.Time `json:"refresh_expires_at"`
 	Scope            string    `gorm:"size:255" json:"scope"`
 	Status           int8      `json:"status"`
+	// Platform: tiktok (default, legacy rows) | douyin. Same table hosts the
+	// account pool for every provider — open_id namespaces don't collide.
+	Platform         string    `gorm:"size:16;default:tiktok" json:"platform"`
 	CreatedAt        time.Time `json:"created_at"`
 }
 
@@ -345,6 +348,7 @@ type TikTokPost struct {
 	DisableComment bool       `json:"disable_comment"`
 	DisableDuet    bool       `json:"disable_duet"`
 	DisableStitch  bool       `json:"disable_stitch"`
+	Platform       string     `gorm:"size:16;default:tiktok" json:"platform"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
 }
@@ -376,6 +380,7 @@ type TKAuthState struct {
 	TenantID     uint64     `gorm:"index" json:"tenant_id"`
 	State        string     `gorm:"size:64;uniqueIndex" json:"-"`
 	Kind         string     `gorm:"size:8" json:"kind"` // user | link
+	Platform     string     `gorm:"size:16;default:tiktok" json:"platform"` // tiktok | douyin — which provider the state belongs to
 	OwnerUserID  uint64     `gorm:"index" json:"owner_user_id"`
 	Title        string     `gorm:"size:255" json:"title"`
 	ExpiresAt    time.Time  `json:"expires_at"`
@@ -400,28 +405,58 @@ type TKTask struct {
 	Status       string     `gorm:"size:20;default:running" json:"status"` // scheduled | running | done | canceled
 	ScheduledAt  *time.Time `json:"scheduled_at"`
 	PrivacyLevel string     `gorm:"size:32" json:"privacy_level"`
-	Title        string     `gorm:"size:2200" json:"title"`
-	CreatedAt    time.Time  `json:"created_at"`
+	Title         string     `gorm:"size:2200" json:"title"`
+	Platform     string     `gorm:"size:16;default:tiktok" json:"platform"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 func (TKTask) TableName() string { return "tk_tasks" }
 
-// TKSliceJob: one episode cut into N short clips (stream-copy, keyframe aligned).
+// TKSliceJob: one source video cut into N short clips (stream-copy, keyframe
+// aligned). Source is either an episode (episode_id) — the drama library —
+// or any uploaded long video (source_url: 口播/直播回放), the generalized
+// domestic path. Exactly one of the two is set.
 type TKSliceJob struct {
-	ID         uint64    `gorm:"primaryKey" json:"id"`
-	TenantID   uint64    `gorm:"index" json:"tenant_id"`
-	UserID     uint64    `gorm:"index" json:"user_id"`
-	EpisodeID  uint64    `gorm:"index" json:"episode_id"`
-	SegSec     int       `json:"seg_sec"`
-	MaxCount   int       `json:"max_count"`
-	Status     string    `gorm:"size:20;default:queued" json:"status"` // queued | running | done | failed
-	Error      string    `gorm:"size:500" json:"error"`
-	ClipCount  int       `json:"clip_count"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID          uint64    `gorm:"primaryKey" json:"id"`
+	TenantID    uint64    `gorm:"index" json:"tenant_id"`
+	UserID      uint64    `gorm:"index" json:"user_id"`
+	EpisodeID   uint64    `gorm:"index" json:"episode_id"`
+	SourceURL   string    `gorm:"size:500" json:"source_url"`   // episode_id = 0 → generic source
+	SourceTitle string    `gorm:"size:255" json:"source_title"`
+	SegSec      int       `json:"seg_sec"`
+	MaxCount    int       `json:"max_count"`
+	Status      string    `gorm:"size:20;default:queued" json:"status"` // queued | running | done | failed
+	Error       string    `gorm:"size:500" json:"error"`
+	ClipCount   int       `json:"clip_count"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 func (TKSliceJob) TableName() string { return "tk_slice_jobs" }
+
+// TKPromoJob: 宣传片生成 — photos + 一句话业务描述 → ffmpeg template
+// synthesis into a vertical (1080x1920) promo/name-card video that lands in
+// the owner's clip library, ready for the publish matrix. Caption text via
+// AI copy (rule fallback without a key); CJK-safe through libass subtitles.
+type TKPromoJob struct {
+	ID           uint64    `gorm:"primaryKey" json:"id"`
+	TenantID     uint64    `gorm:"index" json:"tenant_id"`
+	UserID       uint64    `gorm:"index" json:"user_id"`
+	Template     string    `gorm:"size:32" json:"template"` // flyer (generic) | drone (航拍/飞手)
+	Brief        string    `gorm:"size:500" json:"brief"`   // 一句话业务描述
+	Contact      string    `gorm:"size:255" json:"contact"`
+	Title        string    `gorm:"size:255" json:"title"`
+	Photos       string    `gorm:"size:2000" json:"photos"` // JSON array of image URLs
+	Status       string    `gorm:"size:20;default:queued" json:"status"` // queued | running | done | failed
+	Error        string    `gorm:"size:500" json:"error"`
+	OutputClipID uint64    `json:"output_clip_id"`
+	DurationSec  int       `json:"duration_sec"`
+	Script       string    `gorm:"size:2000" json:"script"` // generated caption lines (JSON)
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+func (TKPromoJob) TableName() string { return "tk_promo_jobs" }
 
 type DCImport struct {
 	ID         uint64    `gorm:"primaryKey" json:"id"`

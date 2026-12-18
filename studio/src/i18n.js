@@ -5,7 +5,8 @@ import en from 'element-plus/es/locale/lang/en'
 const messages = {
   en: {
     navDashboard: 'Dashboard', navDramas: 'Dramas', navClips: 'Clips',
-    navAccounts: 'Accounts', navNewTask: 'New Task', navTasks: 'Tasks', logout: 'Log out',
+    navPromos: 'Promo Video', navAccounts: 'Accounts', navNewTask: 'New Task', navTasks: 'Tasks',
+    logout: 'Log out',
 
     signIn: 'Sign in', signUp: 'Create account', email: 'Email', password: 'Password',
     haveAccount: 'Already have an account? Sign in', noAccount: 'No account? Register',
@@ -33,6 +34,15 @@ const messages = {
     linkHint: 'Anyone who authorizes through this link adds their account to YOUR matrix.',
     expires: 'Expires in', useCount: 'Joins', usedBy: 'Last joined by',
     expired: 'expired', revoke: 'Revoke',
+    platform: 'Platform', pfTikTok: 'TikTok', pfDouyin: 'Douyin',
+    connectDouyin: 'Connect Douyin', mockAdd: 'Add demo account', mockName: 'Account display name',
+    aiGen: 'AI copy', aiBrief: 'Business intro (one line)', aiApplied: 'AI copy applied',
+    promoTitle: 'AI Promo Video', promoBrief: 'One-line business intro', promoBriefPh: 'e.g. certified drone pilot, aerial filming for weddings & events',
+    promoContact: 'Contact (phone / WeChat)', promoName: 'End-slide title (your name/brand)',
+    promoPhotos: 'Photos (3-12)', promoTpl: 'Template', tplFlyer: 'Generic promo', tplDrone: 'Drone pilot',
+    promoGo: 'Generate video', promoStarted: 'Queued — rendering', promoOut: 'Output clip',
+    promoCaptions: 'Captions', promoEmpty: 'Upload photos + one line of intro, hit generate.',
+    promoPreview: 'Preview', sliceSrc: 'Slice a long video (uploaded)', srcUploadHint: '口播/直播回放 → auto-cut into clips',
 
     stepAccounts: 'Accounts', stepClips: 'Clips', stepSettings: 'Settings & publish',
     pickAccounts: 'Select accounts', pickClips: 'Select clips',
@@ -58,7 +68,7 @@ const messages = {
   },
 
   zh: {
-    navDashboard: '首页', navDramas: '剧目库', navClips: '素材库',
+    navDashboard: '首页', navDramas: '剧目库', navClips: '素材库', navPromos: '宣传片',
     navAccounts: '账号管理', navNewTask: '新建任务', navTasks: '任务中心', logout: '退出登录',
 
     signIn: '登录', signUp: '注册账号', email: '邮箱', password: '密码',
@@ -86,6 +96,16 @@ const messages = {
     linkHint: '谁通过这条链接完成授权,谁的号就进你的矩阵。',
     expires: '剩余有效', useCount: '已入号', usedBy: '最近入号',
     expired: '已过期', revoke: '撤销',
+    platform: '平台', pfTikTok: 'TikTok', pfDouyin: '抖音',
+    connectDouyin: '连接抖音', mockAdd: '添加演示账号', mockName: '账号昵称',
+    aiGen: 'AI 生成文案', aiBrief: '业务简介(一句话)', aiApplied: '已应用 AI 文案',
+    promoTitle: 'AI 宣传片生成', promoBrief: '一句话业务介绍',
+    promoBriefPh: '例:持证无人机飞手,接婚礼航拍/宣传片拍摄',
+    promoContact: '联系方式(电话/微信)', promoName: '片尾标题(名称/品牌)',
+    promoPhotos: '照片(3-12 张)', promoTpl: '模板', tplFlyer: '通用宣传', tplDrone: '无人机航拍',
+    promoGo: '生成宣传片', promoStarted: '已排队,渲染中', promoOut: '成片',
+    promoCaptions: '字幕', promoEmpty: '上传照片 + 一句话介绍,点生成就行。',
+    promoPreview: '预览', sliceSrc: '切片上传的长视频', srcUploadHint: '口播/直播回放 → 自动切短条',
 
     stepAccounts: '选账号', stepClips: '选素材', stepSettings: '设置并发布',
     pickAccounts: '选择账号', pickClips: '选择素材',

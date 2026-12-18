@@ -41,6 +41,25 @@ type Config struct {
 		Mock         bool   `mapstructure:"mock"`
 	} `mapstructure:"tiktok"`
 
+	Douyin struct {
+		ClientKey    string `mapstructure:"client_key"`
+		ClientSecret string `mapstructure:"client_secret"`
+		RedirectURL  string `mapstructure:"redirect_url"`
+		Mock         bool   `mapstructure:"mock"`
+	} `mapstructure:"douyin"`
+
+	AI struct {
+		Endpoint string `mapstructure:"endpoint"` // OpenAI-compatible chat/completions base
+		APIKey   string `mapstructure:"api_key"`
+		Model    string `mapstructure:"model"`
+	} `mapstructure:"ai"`
+
+	Promo struct {
+		FontName string `mapstructure:"font_name"` // libass/fontconfig face used for captions
+		BGMPath  string `mapstructure:"bgm_path"`   // optional licensed music track
+		PhotoSec int    `mapstructure:"photo_sec"`  // seconds per photo slide
+	} `mapstructure:"promo"`
+
 	FFmpeg struct {
 		Path   string `mapstructure:"path"`
 		TmpDir string `mapstructure:"tmp_dir"`
@@ -85,6 +104,15 @@ func Load(path string) (*Config, error) {
 	}
 	if c.TikTok.StudioBase == "" {
 		c.TikTok.StudioBase = "https://studio.likeviewly.com"
+	}
+	if c.Douyin.RedirectURL == "" {
+		c.Douyin.RedirectURL = "https://api.likeviewly.com/api/douyin/callback"
+	}
+	if c.Promo.FontName == "" {
+		c.Promo.FontName = "Noto Sans CJK SC"
+	}
+	if c.Promo.PhotoSec == 0 {
+		c.Promo.PhotoSec = 3
 	}
 	if c.FFmpeg.Path == "" {
 		c.FFmpeg.Path = "ffmpeg"
